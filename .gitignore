@@ -216,3 +216,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+# Arquivo de teste local
+test.py
+# Diagrama de arquitetura local
+arquitetura.png
