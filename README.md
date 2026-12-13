@@ -71,9 +71,9 @@ Ou seja: os agentes não conversam diretamente entre si. Eles leem e escrevem no
 
 ## Arquitetura
 
-O desenho abaixo mostra a visão conceitual do projeto: os quatro agentes, as ferramentas, o estado compartilhado e a memória no banco.
+O diagrama abaixo mostra as ligações do grafo: os quatro nós em sequência, os serviços externos que cada um consulta e o PostgreSQL, que guarda o estado depois de cada passo.
 
-![Arquitetura do TripMate AI: quatro agentes, suas ferramentas, o estado compartilhado TravelState e o PostgreSQL](arquitetura.png)
+![Ligações do grafo do TripMate AI: quatro nós em sequência, serviços externos acima e PostgreSQL embaixo](grafo_ligacoes.svg)
 
 ### O que o código faz hoje
 
@@ -243,7 +243,7 @@ TripMate-AI/
 ├── static/
 │   ├── script.js        # Comportamento da página
 │   └── style.css        # Visual
-├── arquitetura.png      # Desenho da arquitetura
+├── grafo_ligacoes.svg   # Diagrama das ligações do grafo
 ├── checkpoints_postgres.png  # Exemplo da tabela de checkpoints
 ├── tela_inicial.png     # Print da interface
 └── requirements.txt     # Dependências
