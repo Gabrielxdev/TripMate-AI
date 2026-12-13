@@ -193,6 +193,10 @@ Abra [http://127.0.0.1:8000](http://127.0.0.1:8000) no navegador. As tabelas do 
 
 ### Pela página
 
+Esta é a tela inicial do TripMate AI:
+
+![Tela inicial do TripMate AI, com a caixa de pedido, o botão Generate Plan e os exemplos rápidos](tela_inicial.png)
+
 1. Escreva o pedido na caixa de texto, ou clique em um dos exemplos.
 2. Clique em **Generate Plan** (ou `Ctrl + Enter`).
 3. Leia o plano, copie o texto ou baixe em PDF.
@@ -241,6 +245,7 @@ TripMate-AI/
 │   └── style.css        # Visual
 ├── arquitetura.png      # Desenho da arquitetura
 ├── checkpoints_postgres.png  # Exemplo da tabela de checkpoints
+├── tela_inicial.png     # Print da interface
 └── requirements.txt     # Dependências
 ```
 
