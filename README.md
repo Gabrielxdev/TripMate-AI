@@ -1,4 +1,4 @@
-# ✈️ TripMate AI
+# TripMate AI
 
 **Um planejador de viagens com vários agentes de IA, feito com LangGraph e FastAPI.**
 
@@ -101,6 +101,24 @@ flowchart LR
 | Tavily em vários agentes | Tavily só no agente de hotéis |
 | Google Places e Google Maps | Ainda não integrados |
 | Campo `final_response` | A resposta final fica em `messages` |
+
+### Como a memória aparece no PostgreSQL
+
+Este é um exemplo da tabela `checkpoints`, vista no pgAdmin:
+
+![Tabela checkpoints no pgAdmin, com as colunas thread_id, checkpoint_ns, checkpoint_id e parent_checkpoint_id](checkpoints_postgres.png)
+
+Cada linha é uma "foto" do estado em um momento da execução:
+
+| Coluna | O que significa |
+|---|---|
+| `thread_id` | A conversa a que a linha pertence (`test_user` no exemplo) |
+| `checkpoint_id` | O identificador daquela foto do estado |
+| `parent_checkpoint_id` | A foto anterior. Fica vazio na primeira da conversa |
+
+Ou seja: seguindo o `parent_checkpoint_id`, dá para refazer o caminho da execução passo a passo.
+
+O LangGraph cria quatro tabelas sozinho: `checkpoints`, `checkpoint_blobs`, `checkpoint_writes` e `checkpoint_migrations`.
 
 ---
 
@@ -222,6 +240,7 @@ TripMate-AI/
 │   ├── script.js        # Comportamento da página
 │   └── style.css        # Visual
 ├── arquitetura.png      # Desenho da arquitetura
+├── checkpoints_postgres.png  # Exemplo da tabela de checkpoints
 └── requirements.txt     # Dependências
 ```
 
