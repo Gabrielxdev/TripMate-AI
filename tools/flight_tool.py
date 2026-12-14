@@ -1,50 +1,25 @@
-# Permite acessar configuracoes do sistema, incluindo variaveis de ambiente.
 import os 
-# Ajuda a encontrar e trabalhar com padroes em textos usando expressoes regulares.
 import re
-# Fornece certificados confiaveis usados por bibliotecas HTTPS para verificar conexoes seguras.
 import certifi
-# Disponibiliza uma base local de dados sobre aeroportos, como codigo IATA e localizacao.
 import airportsdata
-# Disponibiliza dados padronizados sobre paises, como nome, codigo e informacoes relacionadas.
 import pycountry
 import requests
-# Carrega variaveis de configuracao definidas em um arquivo .env.
 from dotenv import load_dotenv 
 
-load_dotenv()  # Lê o arquivo .env e disponibiliza seus valores como variaveis de ambiente.
+load_dotenv()
 
 
-
-
-#Esse trecho configura onde algumas bibliotecas devem procurar os certificados 
-#confiáveis ao acessar sites por HTTPS. É útil quando o código consulta uma API de
-#voos: o certificado do site é verificado para confirmar que a conexão é segura.
-
-
-# certifi.where() retorna o caminho do arquivo que contem certificados confiaveis.
-# Esta variavel de ambiente indica a bibliotecas SSL onde encontrar esse arquivo
-# para conferir se os certificados de sites HTTPS sao validos.
 os.environ["SSL_CERT_FILE"] = certifi.where()
-# requests e algumas bibliotecas que usam requests consultam esta variavel
-# para localizar o arquivo de certificados ao fazer requisicoes HTTPS seguras.
 os.environ["REQUESTS_CA_BUNDLE"] = certifi.where()
 
-# Lê a chave da AviationStack carregada do .env; sem ela, a consulta à API não pode ser autenticada.
 API_KEY = os.getenv("AVIATIONSTACK_API_KEY")
 
-# Origem usada quando o pedido menciona só um destino; "DAC" é o padrão.
 DEFAULT_ORIGIN_IATA = os.getenv("DEFAULT_ORIGIN_IATA", "DAC")
 
-# Endpoint HTTPS usado para consultar os voos na AviationStack.
 BASE_URL = "https://api.aviationstack.com/v1/flights"
 
-# Carrega os aeroportos identificados por códigos IATA (como GRU) para consulta no código.
 AIRPORTS = airportsdata.load("IATA")
 
-# Relaciona nomes e apelidos que podem ser digitados com o codigo ISO de 2 letras do pais.
-# A chave e a forma alternativa; o valor e o codigo padronizado (por exemplo, "uk" -> "GB").
-# Alguns apelidos indicam uma regiao ou cidade associada ao pais, como "dubai" -> "AE".
 COUNTRY_ALIASES = {
     "usa": "US",
     "u.s.a": "US",
@@ -81,8 +56,6 @@ COUNTRY_ALIASES = {
     "spain": "ES",
 }
 
-# Define um aeroporto IATA preferencial por país para que buscas amplas tenham um resultado previsível.
-# Cada chave é um código de país ISO de duas letras e cada valor é um código IATA de aeroporto.
 COUNTRY_MAIN_AIRPORT = {
     "BD": "DAC",
     "IN": "DEL",
@@ -109,10 +82,6 @@ COUNTRY_MAIN_AIRPORT = {
 }
 
 
-
-
-# Faz o mesmo mapeamento para cidades conhecidas, antes de recorrer à busca aproximada na base de aeroportos.
-# Cada chave é uma cidade já normalizada e cada valor é o aeroporto IATA escolhido para ela.
 CITY_MAIN_AIRPORT = {
     "dhaka": "DAC",
     "delhi": "DEL",
@@ -143,228 +112,150 @@ CITY_MAIN_AIRPORT = {
 
 
 def clean_text(text: str) -> str:
-    # Deixa tudo em minusculas e remove espacos extras do inicio e do fim.
     text = text.lower().strip()
 
-    # Troca por espaco qualquer caractere que nao seja letra sem acento (a-z),
-    # numero (0-9) ou espaco (\s). Dentro de [], ^ significa "exceto".
     text = re.sub(r"[^a-z0-9\s]", " ", text)
 
-    # \s representa espaco em branco e + significa "um ou mais":
-    # assim, varios espacos seguidos viram apenas um.
     text = re.sub(r"\s+", " ", text)
 
-    # Palavras comuns que nao ajudam a identificar o destino ou pedido do usuario.
     stop_words = [
         "flight", "flights", "ticket", "tickets", "trip", "travel",
         "plan", "complete", "days", "day", "including", "hotel",
         "hotels", "sightseeing", "under", "budget", "info", "information"
     ]
 
-    # Separa o texto em palavras e descarta as que estao na lista acima.
     words = [w for w in text.split() if w not in stop_words]
 
-    # Junta as palavras com um espaco. strip() remove espacos nas pontas,
-    # embora split() normalmente ja evite que eles aparecam aqui.
     return " ".join(words).strip()
 
-# Converte um nome de pais ou um texto que contenha esse nome para o codigo ISO de 2 letras.
 def country_name_to_code(text: str):
-    # Padroniza o texto antes das buscas (minusculas, pontuacao e palavras comuns removidas).
     text = clean_text(text)
 
-    # Primeiro tenta encontrar o texto inteiro entre os apelidos conhecidos.
-    #verifica se o texto inteiro é uma chave do dicionário.
-    # Se text for "uk", retorna o valor associado: "GB".
     if text in COUNTRY_ALIASES:
         return COUNTRY_ALIASES[text]
 
     try:
-        # pycountry procura o pais pelo nome, apelido ou codigo e retorna seu registro.
-        #Então o fluxo é: "Japan" → registro do Japão → "JP". Se nenhum país corresponder 
-        #ao texto, a busca gera um erro que o except logo abaixo trata.
-        #country é como uma ficha com vários dados do país. 
         country = pycountry.countries.lookup(text)
-        # alpha_2 e o codigo ISO de duas letras, por exemplo "BR" para Brasil.
-        #country = Country(alpha_2="JP", alpha_3="JPN", name="Japan", ...)
         return country.alpha_2
     except LookupError:
-        # Se a busca exata falhar, continua tentando encontrar o pais dentro da frase.
         pass
 
-    # Procura o nome oficial de cada pais como parte do texto, mesmo que haja outras palavras.
     for country in pycountry.countries:
-        # Prepara o nome oficial em minusculas para comparar com o texto ja normalizado.
         country_name = country.name.lower()
         if country_name in text:
             return country.alpha_2
 
-    # Se nao encontrou o nome oficial, procura apelidos conhecidos dentro do texto.
     for alias, code in COUNTRY_ALIASES.items():
         if alias in text:
             return code
 
-    # Retorna None quando nao reconhece nenhum pais ou apelido no texto.
     return None
 
 
 def airport_country_matches(airport: dict, country_code: str) -> bool:
-    # Pega o pais do aeroporto. Ex.: {"country": "br"} vira "BR".
-    # get() evita erro se a chave "country" nao existir; strip() remove espacos nas pontas.
+
     airport_country = str(airport.get("country", "")).upper().strip()
 
-    # Compara diretamente os codigos. Ex.: "BR" == "BR", entao o resultado e True.
     if airport_country == country_code:
         return True
 
     try:
-        # Procura o pais pelo codigo ISO recebido, por exemplo "BR" -> registro do Brasil.
         country = pycountry.countries.get(alpha_2=country_code)
-        # Alguns dados podem trazer o nome em vez do codigo:
-        # "Brazil" corresponde a country.name "Brazil", mesmo que o codigo recebido seja "BR".
+
         if country and airport_country.lower() == country.name.lower():
             return True
     except Exception:
-        # Se a consulta ao pycountry falhar, segue para o resultado False no final.
         pass
 
-    # Retorna False quando o codigo e o nome do pais nao correspondem.
     return False
 
 
 def get_best_airport_for_country(country_code: str):
-    # Tenta primeiro o aeroporto preferido definido para o pais.
-    # Ex.: para "US", o dicionario indica "JFK".
     preferred = COUNTRY_MAIN_AIRPORT.get(country_code)
 
-    # Se existe um preferido e ele esta na base, devolve seu codigo sem fazer outra busca.
     if preferred and preferred in AIRPORTS:
         return preferred
 
-    # Se nao ha aeroporto preferido valido, guarda aqui os aeroportos encontrados
-    # como pares (pontuacao, codigo IATA), por exemplo (55, "GRU").
     candidates = []
 
-    # Examina cada aeroporto da base: iata e o codigo (ex.: "GRU"),
-    # airport contem os dados desse aeroporto (nome, cidade e pais).
     for iata, airport in AIRPORTS.items():
-        # Ignora registros que nao tenham codigo IATA.
         if not iata:
             continue
 
-        # Continua apenas se o pais do aeroporto corresponder ao pais solicitado.
         if airport_country_matches(airport, country_code):
-            # Guarda nome e cidade em minusculas para comparar sem diferenciar maiusculas.
             name = str(airport.get("name", "")).lower()
             city = str(airport.get("city", "")).lower()
 
-            # Cada aeroporto comeca com pontuacao zero; algumas caracteristicas somam pontos.
             score = 0
 
-            # Nomes com "international" ganham 50 pontos.
             if "international" in name:
                 score += 50
-            # Nomes com "intl" (abreviacao de international) ganham mais 40 pontos.
             if "intl" in name:
                 score += 40
-            # Nomes com "capital" ganham 20 pontos.
             if "capital" in name:
                 score += 20
-            # Ter uma cidade informada soma 5 pontos.
             if city:
                 score += 5
 
-            # Exemplo: "GRU", nome com "international" e cidade informada -> (55, "GRU").
             candidates.append((score, iata))
 
-    # Se nenhum aeroporto do pais foi encontrado, nao ha codigo para retornar.
     if not candidates:
         return None
 
-    # Ordena da maior pontuacao para a menor; em empate, tambem ordena o codigo IATA
-    # em ordem decrescente. Assim, o primeiro item e o melhor segundo essa regra.
     candidates.sort(reverse=True)
-    # Retorna apenas o codigo IATA do primeiro colocado, nao a pontuacao.
     return candidates[0][1]
 
 
 def resolve_location_to_iata(location: str): 
-        # Converte uma entrada como "GRU", "London" ou "Brazil" em um código IATA.
-        # Se não conseguir identificar a localização, a função retorna None.
-        # Sem localização não há nada para procurar.
         if not location:
             return None
 
-        # Remove espaços apenas do começo e do fim; por exemplo, " GRU " vira "GRU".
         raw_location = location.strip()
 
-        # Verifica se a entrada inteira tem exatamente três letras, como "GRU".
         if re.fullmatch(r"[A-Za-z]{3}", raw_location):
-            # Padroniza o código em maiúsculas, então "gru" também vira "GRU".
             code = raw_location.upper()
-            # Só aceita o código se ele existir na base de aeroportos.
             if code in AIRPORTS:
                 return code
 
-        # Limpa a entrada para facilitar comparações com nomes de cidades e países.
-        # Exemplo: remove pontuação e palavras comuns usando a função clean_text.
         location_clean = clean_text(raw_location)
 
-        # Se a limpeza não deixou nenhum texto, não há localização para pesquisar.
         if not location_clean:
             return None
 
-        # Tenta primeiro o aeroporto preferido já definido para cidades conhecidas.
-        # Exemplo: "london" pode retornar o código "LHR".
         if location_clean in CITY_MAIN_AIRPORT:
             return CITY_MAIN_AIRPORT[location_clean]
 
-        # Se não for uma cidade conhecida, tenta interpretar a entrada como um país.
         country_code = country_name_to_code(location_clean)
         if country_code:
-            # Procura o aeroporto preferido desse país ou escolhe um pela pontuação.
             airport = get_best_airport_for_country(country_code)
             if airport:
                 return airport
 
-        # Como última tentativa, procura correspondências entre a entrada e os aeroportos.
         city_matches = []
 
-        # Percorre todos os aeroportos; iata é o código e airport contém seus dados.
         for iata, airport in AIRPORTS.items():
-            # Obtém cidade e nome do aeroporto como texto minúsculo, sem espaços nas pontas.
             city = str(airport.get("city", "")).lower().strip()
             name = str(airport.get("name", "")).lower().strip()
 
-            # Cada aeroporto começa com zero pontos; os critérios abaixo somam pontos.
             score = 0
 
-            # Cidade igual à entrada recebe 100 pontos; correspondência parcial recebe 70.
-            # Exemplo: "paris" combina exatamente com uma cidade chamada "Paris".
             if city == location_clean:
                 score += 100
             elif location_clean in city:
                 score += 70
 
-            # Se o texto da entrada aparece no nome do aeroporto, soma 50 pontos.
             if location_clean in name:
                 score += 50
 
-            # Aeroportos cujo nome contém "international" recebem mais 10 pontos.
             if "international" in name:
                 score += 10
 
-            # Só guarda aeroportos que tiveram ao menos uma correspondência.
             if score > 0:
-                # Guarda o par (pontuação, código), por exemplo (110, "CDG").
                 city_matches.append((score, iata))
 
-        # Se encontrou opções, ordena da maior pontuação para a menor.
         if city_matches:
             city_matches.sort(reverse=True)
-            # Retorna o código IATA da opção com maior pontuação.
             return city_matches[0][1]
-        # Nenhuma cidade ou aeroporto correspondeu à entrada.
         return None
 
 
@@ -373,51 +264,29 @@ def find_location_mentions(query: str):
     Finds country or city names inside a natural language query.
     """
 
-    # Torna a consulta insensível a maiúsculas/minúsculas para as buscas por nomes.
     q = query.lower()
-    # Acumula os nomes de países/cidades que aparecem no texto, na ordem em que as tabelas os percorrem.
     mentions = []
 
-    # Procura cada alias de país como palavra completa, evitando casar dentro de outra palavra.
     for alias in COUNTRY_ALIASES:
-        #Essa condição verifica se o alias aparece em q como uma palavra 
-        #completa. Por exemplo, para alias = "uk", o padrão fica:
-
-        #r"\buk\b"
-        #re.search(...) procura o padrão em q.
-        #\b marca uma fronteira de palavra. apenas exige que ali comece ou termine uma palavra.
-        #"voo para uk" → encontra uk, pois há um limite antes e depois.
-        #"ukulele" → não encontra uk, pois o k está seguido por outra letra; não é o fim da palavra.
 
 
-        #re.escape(alias) protege caracteres especiais
         if re.search(rf"\b{re.escape(alias)}\b", q):
-            # Guarda o alias encontrado para convertê-lo em IATA posteriormente.
             mentions.append(alias)
 
-    # Também procura os nomes oficiais de países fornecidos pelo pycountry.
     for country in pycountry.countries:
-        # Prepara o nome oficial em minúsculas para comparar com a consulta normalizada.
         name = country.name.lower()
-        # Ignora nomes muito curtos, que poderiam coincidir acidentalmente com texto comum.
         if len(name) >= 4 and re.search(rf"\b{re.escape(name)}\b", q):
-            # Salva o país encontrado para a etapa que resolve a rota.
             mentions.append(name)
 
-    # Procura também as cidades que possuem um aeroporto preferencial configurado.
     for city in CITY_MAIN_AIRPORT:
         if re.search(rf"\b{re.escape(city)}\b", q):
-            # Salva a cidade encontrada.
             mentions.append(city)
 
-    # Cria uma lista sem repetições, preservando a ordem da primeira ocorrência.
     unique_mentions = []
     for item in mentions:
-        # Só adiciona cada nome uma vez para não usar a mesma localização nos dois extremos.
         if item not in unique_mentions:
             unique_mentions.append(item)
 
-    # Devolve os locais únicos encontrados na consulta.
     return unique_mentions
 
 
@@ -441,13 +310,9 @@ def parse_route(query: str):
     DEFAULT_ORIGIN_IATA quando a consulta informar somente o destino.
     """
 
-    # Normalização inicial: remove espaços das extremidades e mantém uma
-    # versão em minúsculas para reconhecer palavras sem depender da capitalização.
     q = query.strip()
     q_lower = q.lower()
 
-    # Expressões globais representam uma exceção: a consulta não deve aplicar
-    # filtros de origem ou destino.
     global_keywords = [
         "all country",
         "all countries",
@@ -459,45 +324,21 @@ def parse_route(query: str):
         "worldwide flights",
     ]
 
-    # Se uma dessas expressões aparecer, devolvemos imediatamente uma consulta
-    # sem filtros. Os primeiros "return" encerram a função e evitam verificações extras.
     if any(keyword in q_lower for keyword in global_keywords):
         return None, None
 
-    # Busca códigos IATA explícitos com exatamente três letras maiúsculas.
-    # Exemplo: "DAC to NRT" produz ["DAC", "NRT"].
     codes = re.findall(r"\b[A-Z]{3}\b", q)
 
-    # Quando houver pelo menos dois códigos, seguimos a ordem em que aparecem:
-    # o primeiro é a origem e o segundo é o destino.
     if len(codes) >= 2:
         dep = codes[0].upper()
         arr = codes[1].upper()
         return dep, arr
 
-    # Tenta reconhecer a estrutura "from ORIGEM to DESTINO".
-    # O trecho opcional final impede que palavras como "on" ou pontuação
-    # sejam capturadas como parte dos nomes dos locais.
     match = re.search(
-        # \b                 limita "from" a uma palavra completa;
-        # from               procura literalmente a palavra "from";
-        # \s+                exige pelo menos um espaço após "from";
-        # (.+?)              grupo 1: origem com a menor captura possível;
-        # \s+                separa a origem da próxima palavra;
-        # \bto\s+            procura "to" como palavra completa e seus espaços;
-        # (.+?)              grupo 2: destino com a menor captura possível;
-        # (?:                inicia uma alternativa que termina a captura;
-        #   \s+(?:on|for|under|including|with|in|at)\b
-        #                    para antes de detalhes como "on", "for" ou "at";
-        #   |[.!?]          ou para antes de pontuação final;
-        #   |$               ou para no final da própria consulta;
-        # )
         r"\bfrom\s+(.+?)\s+\bto\s+(.+?)(?:\s+(?:on|for|under|including|with|in|at)\b|[.!?]|$)",
         q_lower,
     )
 
-    # O regex possui dois grupos: o primeiro é a origem e o segundo é o destino.
-    # Cada texto é convertido para IATA separadamente, pois um dos locais pode ser desconhecido.
     if match:
         origin_text = match.group(1)
         dest_text = match.group(2)
@@ -507,8 +348,6 @@ def parse_route(query: str):
 
         return dep_iata, arr_iata
 
-    # Quando "to" aparece antes de "from", a intenção continua clara:
-    # "to DESTINO from ORIGEM". Aqui apenas os grupos são invertidos ao devolver.
     match = re.search(
         r"\bto\s+(.+?)\s+\bfrom\s+(.+?)(?:\s+(?:on|for|under|including|with|in|at)\b|[.!?]|$)",
         q_lower,
@@ -523,9 +362,6 @@ def parse_route(query: str):
 
         return dep_iata, arr_iata
 
-    # Este bloco trata consultas que informam somente a origem.
-    # None na segunda posição indica que não houve destino definido.
-    #(?:[.!?]|$) = Pare quando encontrar ., !, ? ou o fim da consulta.
     match = re.search(r"\bfrom\s+(.+?)(?:[.!?]|$)", q_lower)
 
     if match:
@@ -533,8 +369,6 @@ def parse_route(query: str):
         dep_iata = resolve_location_to_iata(origin_text)
         return dep_iata, None
 
-    # Este bloco trata consultas que informam somente o destino.
-    # None na primeira posição indica que não houve origem definida.
     match = re.search(r"\bto\s+(.+?)(?:[.!?]|$)", q_lower)
 
     if match:
@@ -542,63 +376,44 @@ def parse_route(query: str):
         arr_iata = resolve_location_to_iata(dest_text)
         return None, arr_iata
 
-    # Como última tentativa textual, procura nomes conhecidos sem exigir
-    # palavras como "from" ou "to".
     mentions = find_location_mentions(q)
 
-    # Quando existem dois nomes, assumimos a ordem em que foram mencionados:
-    # primeiro origem, depois destino.
     if len(mentions) >= 2:
         dep_iata = resolve_location_to_iata(mentions[0])
         arr_iata = resolve_location_to_iata(mentions[1])
         return dep_iata, arr_iata
 
-    # Com um único nome conhecido, adotamos uma convenção didática:
-    # tratar o nome como destino e usar DEFAULT_ORIGIN_IATA como origem.
     if len(mentions) == 1:
         arr_iata = resolve_location_to_iata(mentions[0])
         return DEFAULT_ORIGIN_IATA, arr_iata
 
-    # Nenhuma das regras encontrou uma rota; então, a busca permanece global.
     return None, None
 
 
 def format_flight(flight: dict):
-    # Lê a companhia aérea e usa um texto substituto quando o campo estiver ausente ou vazio.
     airline = flight.get("airline", {}).get("name") or "Unknown airline"
-    # Lê o identificador IATA do voo, com uma alternativa legível para dados incompletos.
     flight_number = flight.get("flight", {}).get("iata") or "Unknown flight number"
-    # Guarda o status do voo ou informa que a API não forneceu essa informação.
     status = flight.get("flight_status") or "Unknown"
 
-    # Obtém os objetos de partida e chegada; também trata valores nulos como dicionários vazios.
     dep = flight.get("departure", {}) or {}
     arr = flight.get("arrival", {}) or {}
 
-    # Extrai os dados de partida, substituindo valores ausentes por mensagens ou "N/A".
     dep_airport = dep.get("airport") or "Unknown departure airport"
     dep_iata = dep.get("iata") or "Unknown"
     dep_terminal = dep.get("terminal") or "N/A"
     dep_gate = dep.get("gate") or "N/A"
     dep_scheduled = dep.get("scheduled") or "Unknown"
-    # Mantém o valor numérico do atraso para distinguir zero de dado ausente.
     dep_delay = dep.get("delay")
-    # Acrescenta a unidade ao atraso; se ele não existir, mostra "N/A".
     dep_delay_text = f"{dep_delay} minutes" if dep_delay is not None else "N/A"
 
-    # Extrai os mesmos campos para a chegada, também com alternativas para dados ausentes.
     arr_airport = arr.get("airport") or "Unknown arrival airport"
     arr_iata = arr.get("iata") or "Unknown"
     arr_terminal = arr.get("terminal") or "N/A"
     arr_gate = arr.get("gate") or "N/A"
     arr_scheduled = arr.get("scheduled") or "Unknown"
-    # Guarda o atraso de chegada sem confundir atraso zero com ausência de informação.
     arr_delay = arr.get("delay")
-    # Formata o atraso com unidade ou indica que o dado não foi informado.
     arr_delay_text = f"{arr_delay} minutes" if arr_delay is not None else "N/A"
 
-    # Monta um bloco legível com companhia, número, status e detalhes dos dois extremos do voo.
-    # strip() remove as quebras de linha em excesso no início e no fim do texto formatado.
     return f"""
 Airline: {airline}
 Flight: {flight_number}
@@ -623,7 +438,6 @@ Arrival:
 
 
 def search_flights(query: str, limit: int = 10):
-    # Sem a chave, não há como autenticar a chamada; devolve instruções de configuração ao chamador.
     if not API_KEY:
         return (
             "Flight API error: AVIATIONSTACK_API_KEY is missing.\n"
@@ -631,39 +445,28 @@ def search_flights(query: str, limit: int = 10):
             "AVIATIONSTACK_API_KEY=your_api_key_here"
         )
 
-    # Analisa o texto natural para obter os códigos IATA que serão enviados como filtros.
     dep_iata, arr_iata = parse_route(query)
 
-    # Prepara os parâmetros da API: credencial e quantidade máxima de resultados solicitada.
     params = {
         "access_key": API_KEY,
-        # A API aceita no máximo 100 resultados por chamada, mesmo que limit seja maior.
         "limit": min(limit, 100),
     }
 
-    # Inclui o filtro de origem somente quando foi identificado um aeroporto de partida.
     if dep_iata:
         params["dep_iata"] = dep_iata
 
-    # Inclui o filtro de destino somente quando foi identificado um aeroporto de chegada.
     if arr_iata:
         params["arr_iata"] = arr_iata
 
     try:
-        # Faz a requisição HTTP com os parâmetros e encerra a espera após 30 segundos.
         response = requests.get(BASE_URL, params=params, timeout=30)
-        # Interpreta o corpo da resposta como JSON para acessar voos ou erros da API.
         data = response.json()
     except requests.exceptions.RequestException as e:
-        # Converte falhas de conexão, timeout e outros erros de requisição em uma mensagem retornável.
         return f"Flight API request failed: {e}"
     except ValueError:
-        # A resposta chegou, mas não pôde ser interpretada como JSON válido.
         return "Flight API returned invalid JSON."
 
-    # A API pode responder com um objeto de erro em vez de uma lista de voos.
     if "error" in data:
-        # Guarda os detalhes do erro para incluí-los na mensagem devolvida.
         error = data["error"]
         return (
             "Flight API error:\n"
@@ -671,35 +474,26 @@ def search_flights(query: str, limit: int = 10):
             f"Message: {error.get('message', 'Unknown error')}"
         )
 
-    # Extrai a lista de voos; se a chave "data" estiver ausente, usa uma lista vazia.
     flight_data = data.get("data", [])
 
-    # Uma lista vazia significa que não há voos ao vivo para a busca recebida.
     if not flight_data:
-        # Começa sem complemento de rota e o preenche conforme os filtros existentes.
         route_text = ""
 
-        # Quando ambos os extremos existem, descreve a rota completa.
         if dep_iata and arr_iata:
             route_text = f" for route {dep_iata} to {arr_iata}"
-        # Quando só há origem, descreve o ponto de partida.
         elif dep_iata:
             route_text = f" from {dep_iata}"
-        # Quando só há destino, descreve o ponto de chegada.
         elif arr_iata:
             route_text = f" to {arr_iata}"
 
-        # Explica a ausência de resultados e esclarece que esta API não fornece tarifas.
         return (
             f"No live flight data found{route_text}.\n\n"
             "Note: AviationStack provides live/status flight data, not ticket prices. "
             "For actual fare prices, use a flight-pricing API such as Amadeus."
         )
 
-    # Usa esta descrição se nenhum filtro de rota tiver sido identificado.
     route_info = "Global live flights"
 
-    # Personaliza o título conforme a rota completa, a origem ou o destino filtrado.
     if dep_iata and arr_iata:
         route_info = f"Live flights from {dep_iata} to {arr_iata}"
     elif dep_iata:
@@ -707,18 +501,12 @@ def search_flights(query: str, limit: int = 10):
     elif arr_iata:
         route_info = f"Live flights to {arr_iata}"
 
-    # Limita os resultados ao pedido original e transforma cada registro em texto legível.
     formatted_flights = [format_flight(flight) for flight in flight_data[:limit]]
 
-    # Devolve o título da busca seguido dos voos, separados por uma linha visual.
     return f"{route_info}\n\n" + "\n\n---\n\n".join(formatted_flights)
 
 
 if __name__ == "__main__":
-    # Executa exemplos somente quando este arquivo é iniciado diretamente, não quando é importado.
-    # Este pedido testa uma consulta com destino e origem descritos por nomes de países.
     print(search_flights("Plan a 7 days Japan trip from Bangladesh"))
-    # Imprime uma linha divisória entre os dois exemplos no terminal.
     print("\n" + "=" * 80 + "\n")
-    # Este exemplo pede dados globais, sem filtrar por uma rota específica.
     print(search_flights("all country flight info"))
