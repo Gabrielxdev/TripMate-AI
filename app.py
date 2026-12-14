@@ -1,3 +1,21 @@
+# ============================================================================
+# app.py: a "porta de entrada" do site.
+# ============================================================================
+#
+# Este arquivo NAO planeja viagens. Ele so recebe pedidos do navegador,
+# repassa para o backend.py e devolve a resposta.
+#
+# Visao geral (de cima para baixo):
+#   1. imports: pegam as ferramentas que vamos usar
+#   2. app = FastAPI(...): cria o "servidor" da aplicacao
+#   3. rotas: cada uma responde a um endereco (ex.: "/", "/api/travel")
+#
+# Vocabulario rapido:
+#   - rota: um endereco (ex.: /api/travel) + um metodo (GET ou POST)
+#   - GET: "me entregue algo" (ex.: abrir a pagina)
+#   - POST: "aqui esta um dado, processe" (ex.: enviar o pedido de viagem)
+#   - JSON: texto organizado em chave e valor, que o Python le como dicionario
+
 from pathlib import Path
 import traceback
 import uvicorn
@@ -10,108 +28,130 @@ from pydantic import BaseModel
 
 from backend import run_travel_agent
 
+# Caminho da pasta onde este arquivo esta. Exemplo: "C:/.../Multi-Agent AI System".
+# Usar esse caminho evita erro quando o site e iniciado de outra pasta.
 BASE_DIR = Path(__file__).resolve().parent
 
+# ============================================================================
+# 1. O objeto app
+# ============================================================================
+# FastAPI(...) cria a aplicacao. Pense nela como uma recepcao: ela conhece
+# todas as rotas e decide para onde vai cada pedido.
+#
+# Os campos title, description e version aparecem na documentacao automatica
+# em /docs. Exemplo: http://127.0.0.1:8000/docs
 app = FastAPI(
     title="TripMate AI",
     description="LangGraph Multi-Agent Travel Planner with FastAPI Frontend",
     version="1.0.0"
     )
 
-#faz o FastAPI disponibilizar arquivos estáticos, como CSS, JavaScript e imagens.
-#mount() adiciona uma área da aplicação responsável por servir arquivos.
-
-#/static é o caminho da URL que será usado para acessar os arquivos estáticos.
-
-#“Quando alguém acessar uma URL que começa com /static,
-# procure o arquivo dentro da pasta static do projeto.”
+# ----------------------------------------------------------------------------
+# app.mount(): entrega arquivos prontos (CSS, JS, imagens)
+# ----------------------------------------------------------------------------
+# Traduzindo: "quando alguem pedir um endereco que COMECA com /static,
+# procure o arquivo dentro da pasta static do projeto".
+#
+# Exemplos:
+#   http://127.0.0.1:8000/static/style.css  -> arquivo static/style.css
+#   http://127.0.0.1:8000/static/script.js  -> arquivo static/script.js
+#
+# /static e so o nome do endereco; a pasta real e BASE_DIR / "static".
 app.mount(
     "/static",
     StaticFiles(directory=BASE_DIR / "static"),
     name="static"
 )
 
-#Essa linha cria um objeto responsável por encontrar e renderizar arquivos HTML usando o Jinja2.
-#É a classe do FastAPI usada para trabalhar com templates Jinja2.
-#Um template é um arquivo HTML que pode receber dados do Python. ex: <h1>Olá, {{ nome }}</h1>
-
-#“Crie um objeto chamado templates que procure arquivos HTML na pasta templates do projeto.”
+# ----------------------------------------------------------------------------
+# Jinja2Templates: monta paginas HTML com dados do Python
+# ----------------------------------------------------------------------------
+# Um template e um HTML com espacos marcados para receber dados. Exemplo:
+#   <h1>Ola, {{ nome }}</h1>  com nome="Ana"  ->  <h1>Ola, Ana</h1>
+#
+# Aqui, templates procura os arquivos HTML na pasta templates/.
+# Neste projeto usamos so o index.html, que nao recebe dados dinamicos.
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
 
 
-# BaseModel pertence ao Pydantic. Ela transforma esta classe em um modelo
-# de dados: o FastAPI usa esse modelo para validar e organizar os dados
-# recebidos nas requisicoes.
+# ============================================================================
+# 2. O formato do pedido
+# ============================================================================
+# BaseModel (do Pydantic) define o formato que o pedido deve ter.
+# O FastAPI usa esta classe para CONFERIR o JSON que chega do navegador.
+#
+# Exemplo de pedido aceito:
+#   {"message": "Plan a 5 days trip from Dhaka to Tokyo."}
+#   {"message": "Plan a 5 days trip from Dhaka to Tokyo.", "thread_id": "user_abc"}
+#
+# Exemplo de pedido recusado (faltou "message"):
+#   {"thread_id": "user_abc"}      -> o FastAPI responde 422 sem chamar o backend
 class TravelRequest(BaseModel):
-    # message deve ser uma string. O FastAPI rejeita uma requisicao que
-    # nao enviar esse campo ou enviar outro tipo de dado.
+    # Campo obrigatorio. Precisa ser texto (str).
+    # {"message": 123} tambem e recusado, porque 123 nao e texto.
     message: str
 
-    # thread_id identifica a conversa. str significa texto; | None indica
-    # que o campo pode receber None. O valor padrao None faz o campo ser
-    # opcional, ou seja, o usuario nao precisa envia-lo.
+    # Campo opcional. Identifica a conversa.
+    #   - str: continua uma conversa ja existente
+    #   - None (padrao): o backend cria uma conversa nova
+    # "str | None" significa "texto ou nada".
     thread_id: str | None = None
 
 
-# @app.get("/") registra uma rota GET no FastAPI.
-# O caminho "/" representa a pagina inicial do site, como:
-# http://localhost:8000/
-# response_class=HTMLResponse informa que a resposta sera um documento HTML.
-
-#Quando alguém acessa: http://localhost:8000/
-#o FastAPI executa: read_root(request)
-#A função então retorna o template:return templates.TemplateResponse(
- #   "index.html",
- #   {"request": request}
-#)
-
-#Usuário acessa /
- #      ↓
-#FastAPI encontra @app.get("/")
-#      ↓
-#FastAPI executa read_root(request)
-#       ↓
-#read_root retorna index.html
-#       ↓
-#Navegador mostra a página
-
-#Crie uma função assíncrona chamada read_root, que recebe automaticamente o
-# objeto Request contendo os dados da requisição HTTP feita pelo navegador.”
+# ============================================================================
+# 3. Rota GET "/": entrega a pagina inicial
+# ============================================================================
+# @app.get("/") liga o endereco "/" a funcao logo abaixo.
+#
+# Fluxo quando alguem abre http://127.0.0.1:8000/:
+#   navegador faz GET /
+#     -> FastAPI acha a rota "/"
+#     -> executa read_root(request)
+#     -> read_root devolve o index.html
+#     -> navegador desenha a pagina
+#
+# response_class=HTMLResponse avisa que a resposta e uma pagina HTML,
+# e nao um JSON.
 @app.get("/", response_class=HTMLResponse)
-# async indica que esta funcao pode aguardar operacoes sem bloquear todo
-# o servidor. O FastAPI consegue executar outras requisicoes ao mesmo tempo.
-
-#define a função que será executada quando o usuário acessar a página inicial.
-async def read_root(request: Request): #“Função responsável por ler e mostrar a página inicial.”
-    # request contem informacoes da requisicao HTTP atual, como URL, headers
-    # e dados enviados pelo navegador. 
-    
-    # O Jinja2 precisa desse objeto para
-    # montar a resposta do template corretamente.
-    # TemplateResponse procura "index.html" na pasta templates e o transforma
-    # em uma resposta HTML. {"request": request} envia a requisicao ao template.
+async def read_root(request: Request):
+    # request: objeto que o FastAPI preenche sozinho com os dados da requisicao
+    # (endereco, cabecalhos, navegador de origem). Voce nao precisa cria-lo.
+    #
+    # TemplateResponse procura "index.html" dentro de templates/ e o envia.
+    # context={} significa: nenhum dado extra para a pagina.
     return templates.TemplateResponse(request=request, name="index.html", context={})
 
 
-
-# @app.post("/api/travel") registra uma rota que recebe dados enviados pelo
-# frontend. POST e usado aqui porque o usuario esta enviando uma mensagem.
+# ============================================================================
+# 4. Rota POST "/api/travel": o coracao da aplicacao
+# ============================================================================
+# Esta e a rota que o botao "Generate Plan" chama.
+#
+# Exemplo completo, do clique ao resultado:
+#   1. usuario digita "Plan a 5 days trip from Dhaka to Tokyo." e clica no botao
+#   2. o script.js envia:  POST /api/travel  com  {"message": "Plan a 5 days ..."}
+#   3. o FastAPI confere o formato com TravelRequest
+#   4. travel_planner chama run_travel_agent (backend.py), que roda o grafo
+#   5. travel_planner devolve JSON com "success": true e a resposta
+#
+# Por que POST e nao GET? Porque estamos ENVIANDO um dado para ser processado.
 @app.post("/api/travel")
-# async permite que o servidor FastAPI continue atendendo outras requisicoes
-# enquanto esta funcao aguarda o processamento do agente.
+# async: a funcao pode esperar operacoes sem travar o servidor inteiro.
+# OBS.: run_travel_agent e sincrona (bloqueia). Ver o ponto de atencao no roteiro.
 async def travel_planner(request_data: TravelRequest):
-    # try inicia uma area protegida. Se qualquer linha abaixo gerar uma excecao,
-    # o codigo pula para o bloco except e devolve uma resposta de erro.
+    # try/except: rede de seguranca. Se algo der errado aqui dentro, o codigo
+    # pula para o except e devolve um erro organizado, em vez de derrubar o site.
     try:
-        # request_data foi criado a partir do modelo TravelRequest. message
-        # contem o texto enviado pelo frontend. strip() remove espacos vazios
-        # do inicio e do fim, evitando que uma mensagem so com espacos passe.
+        # request_data.message e o texto que veio do navegador.
+        # strip() tira espacos do inicio e do fim.
+        #   "   Oi   "  ->  "Oi"
+        #   "   "       ->  ""   (so espacos: sera tratado como vazio)
         user_message = request_data.message.strip()
 
-        # Se depois de strip() nao houver texto, a mensagem esta vazia.
+        # Mensagem vazia nao tem o que planejar, entao recusamos com erro 400
+        # (400 = "o pedido esta errado").
+        # Exemplo: {"message": "   "} vira "" e cai aqui.
         if not user_message:
-            # JSONResponse devolve dados em formato JSON. status_code=400
-            # informa ao frontend que os dados enviados sao invalidos.
             return JSONResponse(
                 status_code=400,
                 content={
@@ -120,16 +160,26 @@ async def travel_planner(request_data: TravelRequest):
                 }
             )
 
-        # Chama a funcao do backend que executa o grafo de agentes.
-        # user_input recebe a mensagem limpa; thread_id identifica a conversa
-        # e permite que o checkpointer carregue o historico correspondente.
+        # Ponte entre o site e o backend.
+        # user_input: o texto limpo do pedido.
+        # thread_id: None cria conversa nova; um valor existente continua a conversa.
         result = run_travel_agent(
             user_input=user_message,
             thread_id=request_data.thread_id
         )
 
-        # Se run_travel_agent() terminar sem erro, devolvemos o resultado
-        # ao frontend em JSON. success=True informa que a operacao funcionou.
+        # Sucesso: devolvemos um JSON que o script.js sabe ler.
+        # "answer" e o texto final; os demais campos sao os resultados intermediarios.
+        # Exemplo do JSON devolvido:
+        #   {
+        #     "success": true,
+        #     "thread_id": "user_3f9a...",
+        #     "answer": "## Trip Summary ...",
+        #     "flight_results": "Live flights from DAC to NRT ...",
+        #     "hotel_results": "1. **Top Budget Hotels in Tokyo** ...",
+        #     "itinerary": "Day 1: ...",
+        #     "llm_calls": 4
+        #   }
         return JSONResponse(
             content={
                 "success": True,
@@ -142,17 +192,17 @@ async def travel_planner(request_data: TravelRequest):
             }
         )
 
-    # except recebe uma excecao que aconteceu dentro do bloco try.
-    # "as e" guarda o objeto da excecao na variavel e para podermos usa-lo.
+    # Caiu aqui: alguma linha do try gerou uma excecao (erro).
+    # "as e" guarda o erro na variavel e, para ser usado abaixo.
     except Exception as e:
-        # print mostra uma mensagem curta no terminal para facilitar o debug.
+        # print mostra uma linha no terminal, para voce ver o erro enquanto testa.
         print("ERROR:", e)
-        # traceback.print_exc() mostra o caminho completo do erro, incluindo
-        # a linha que o causou. Isso ajuda a descobrir o problema.
+        # traceback.print_exc() mostra o caminho completo do erro, com o arquivo
+        # e a linha que causou o problema. E o melhor amigo para depurar.
         traceback.print_exc()
 
-        # status_code=500 informa ao frontend que aconteceu um erro interno
-        # no servidor. str(e) transforma a excecao em texto para o JSON.
+        # 500 = "erro interno do servidor". Nao e culpa do usuario.
+        # str(e) transforma o erro em texto para caber no JSON.
         return JSONResponse(
             status_code=500,
             content={
@@ -162,65 +212,53 @@ async def travel_planner(request_data: TravelRequest):
         )
 
 
-# @app.get("/health") registra uma rota usada para verificar se a API esta
-# funcionando. Ela nao executa agentes nem usa o banco de dados.
-#Navegador acessa /health
-#          ↓
-#FastAPI encontra a rota @app.get("/health")
-#          ↓
-#FastAPI executa health_check()
-#          ↓
-#A função devolve um dicionário
-#          ↓
-#FastAPI transforma o dicionário em JSON
-#          ↓
-#O navegador recebe a resposta
+# ============================================================================
+# 5. Rota GET "/health": verifica se o servidor esta vivo
+# ============================================================================
+# Nao chama agentes nem o banco. So responde "estou funcionando".
+# Util para monitores automaticos e para testar rapido no navegador.
+#
+# Exemplo: abra http://127.0.0.1:8000/health e veja:
+#   {"status": "ok", "message": "AI Travel Planner API is running"}
 @app.get("/health")
-# health_check() sera chamada quando o frontend ou um monitor acessar
-# http://localhost:8000/health.
 async def health_check():
-    # O FastAPI transforma automaticamente este dicionario em JSON.
+    # Um dicionario Python. O FastAPI converte automaticamente para JSON.
     return {
         "status": "ok",
         "message": "AI Travel Planner API is running"
     }
 
 
-# Esta rota responde ao navegador quando ele tenta buscar /favicon.ico.
-# O favicon e o pequeno icone mostrado na aba do navegador.
+# ============================================================================
+# 6. Rota GET "/favicon.ico": evita erro no navegador
+# ============================================================================
+# O navegador pede automaticamente /favicon.ico (o icone da aba).
+# Como nao existe esse arquivo, sem esta rota apareceria erro 404 nos logs.
+# Aqui devolvemos um JSON vazio so para responder algo.
 @app.get("/favicon.ico")
 async def favicon():
-    # Devolve um JSON vazio, evitando que o navegador receba um erro 404
-    # quando nao existe um arquivo favicon.ico real.
     return JSONResponse(content={})
 
 
-# Este bloco sera executado somente quando app.py for iniciado diretamente
-# com "python app.py". Ele nao sera executado quando app.py for importado
-# por outro arquivo, como quando o Uvicorn inicia o aplicativo.
+# ============================================================================
+# 7. Ligando o servidor
+# ============================================================================
+# Este bloco so roda quando voce executa "python app.py" diretamente.
+# Quando o Uvicorn carrega o app por outro caminho, ele NAO roda.
+#
+# Resumo do que acontece por tras da cena:
+#   navegador -> Uvicorn (recebe o HTTP) -> FastAPI (escolhe a rota)
+#             -> funcao Python (processa) -> Uvicorn (devolve a resposta)
 if __name__ == "__main__":
-
-#    Navegador
-#   ↓
-#Uvicorn: recebe a requisição HTTP
-##   ↓
-#FastAPI: decide qual rota executar
-#   ↓
-#Função Python: processa a requisição
-#   ↓
-#Uvicorn: envia a resposta ao navegador
-
-
-    # uvicorn.run() inicia o servidor web que recebe as requisicoes HTTP.
+    # uvicorn.run inicia o servidor web (o programa que escuta a porta).
     uvicorn.run(
-        # "app:app" significa: abra o arquivo app.py e use o objeto app
-        # criado nele como aplicacao FastAPI.
+        # "app:app" = arquivo app.py, objeto chamado app.
         "app:app",
-        # host="127.0.0.1" permite acessos somente pela maquina local.
+        # 127.0.0.1 = so a sua maquina consegue acessar.
         host="127.0.0.1",
-        # port=8000 define a porta usada pela aplicacao.
+        # Porta 8000: o endereco final fica http://127.0.0.1:8000
         port=8000,
-        # reload=True reinicia o servidor automaticamente quando o codigo
-        # mudar. Isso e util durante o desenvolvimento.
+        # reload=True reinicia o servidor sozinho quando voce salva um arquivo.
+        # Otimo para desenvolver, nao usar em producao.
         reload=True
     )
