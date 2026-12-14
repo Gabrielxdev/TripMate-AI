@@ -73,62 +73,85 @@ from tools.flight_tool import search_flights
 
 
 # ============================================================================
-# State
+# State: a "ficha" compartilhada entre os nos do grafo
 # ============================================================================
+#
+# PENSE ASSIM: o grafo tem quatro etapas (os nos) que rodam uma depois da outra.
+# Todas usam a MESMA ficha de papel. Cada etapa escreve o que descobriu em um
+# campo da ficha e a entrega para a proxima etapa.
+#
+# TravelState e o MODELO dessa ficha: diz quais campos existem e que tipo de
+# dado cada campo deve guardar.
 
-# TravelState define o formato do estado compartilhado entre os passos do grafo.
-# TypedDict informa quais chaves existem e quais tipos de dados cada uma deve
-# armazenar. Ele ajuda o editor e o Pylance a verificar o codigo, mas nao
-# transforma os valores em tempo de execucao.
+# Exemplo de como a ficha COMECA (montada por run_travel_agent):
+#   {
+#       "user_query": "Plan a 5 days trip from Dhaka to Tokyo.",
+#       "messages": [HumanMessage("Plan a 5 days trip from Dhaka to Tokyo.")],
+#       "flight_results": "",
+#       "hotel_results": "",
+#       "itinerary": "",
+#       "llm_calls": 0,
+#   }
+#
+# Exemplo de como a ficha FICA depois de cada no:
+#   depois do flight_agent:    flight_results = "Live flights from DAC to NRT..."
+#   depois do hotel_agent:     hotel_results  = "1. **Top Budget Hotels in Tokyo**..."
+#   depois do itinerary_agent: itinerary      = "Day 1: arrive in Tokyo..."
+#   depois do final_agent:     messages ganha a resposta final do LLM
 
+# ---------------------------------------------------------------------------
+# TypedDict: o que ele e de verdade
+# ---------------------------------------------------------------------------
+# E um dicionario com "contrato": declara quais chaves existem e o tipo de cada
+# uma. Em tempo de execucao ele e apenas um dict comum. O Python nao impede
+# que user_query receba um numero.
+#
+#   Exemplo: ficha["user_query"] = 123 roda sem erro.
+#            Só o editor (Pylance) mostra um aviso de tipo.
 
-#ex: o estado pode conter
-#estado = {
-#    "messages": [],
-#    "user_query": "Quero viajar para Paris",
-#    "flight_results": "",
-#    "hotel_results": "",
-#    "itinerary": "",
-#    "llm_calls": 0,
-#} 
+# ---------------------------------------------------------------------------
+# Annotated[list[AnyMessage], operator.add]: o "regulamento" do campo messages
+# ---------------------------------------------------------------------------
+# Annotated junta um tipo (list[AnyMessage]) com uma instrucao extra para o
+# LangGraph (operator.add). A instrucao diz COMO combinar valores novos com os
+# antigos.
+#
+# Sem o regulamento, um no que devolve messages=[nova] substituiria a lista.
+# Com operator.add, o LangGraph faz: lista antiga + [nova].
+#
+#   lista antiga:  ["Oi"]
+#   no devolve:    ["Como posso ajudar?"]
+#   resultado:     ["Oi", "Como posso ajudar?"]
+#
+# Os outros campos nao tem esse regulamento. Quando um no devolve
+# flight_results="X", o valor antigo e SUBSTITUIDO por "X".
 
-#TypedDict informa ao Python, ao editor e ao Pylance:
-#quais campos existem e qual tipo cada campo deve ter.
-
-#ex: user_query: str, significa que user_query deve ser texto.
-#Mas o TypedDict não verifica automaticamente o tipo durante a execução.
-# Ele serve principalmente para organização e ajuda do editor.
-
-
-#O que significa Annotated[...]?
-#Isso diz ao LangGraph: “O campo messages é uma lista de mensagens.
-# Quando houver novas mensagens, adicione-as às mensagens antigas.”
-
-
-#ex: mensagens_antigas = ["Olá"], mensagens_novas = ["Como posso ajudar?"]
-#O LangGraph pode combinar os dois usando operator.add:
-#["Olá", "Como posso ajudar?"]
-
-#TravelState é um modelo de dados que define 
-#como o estado da viagem deve ser organizado durante a execução do grafo.
 class TravelState(TypedDict):
-    # Annotated informa ao LangGraph que esta lista deve ser acumulada.
-    # operator.add concatena as mensagens novas com as mensagens existentes.
+    # Historico de mensagens da conversa. Acumula (ver o regulamento acima).
+    # A ultima mensagem da lista e a resposta final que run_travel_agent devolve.
     messages: Annotated[list[AnyMessage], operator.add]
 
-    # Consulta original enviada pelo usuario.
+    # Pedido original do usuario. Preenchido no inicio e lido por todos os nos.
+    # Exemplo: "Plan a 5 days trip from Dhaka to Tokyo."
     user_query: str
 
-    # Resultados obtidos pelas ferramentas de busca de voos.
+    # Texto com os voos encontrados, preenchido pelo flight_agent.
+    # Exemplo: "Live flights from DAC to NRT\n\nAirline: ..."
     flight_results: str
 
-    # Resultados obtidos pelas ferramentas de busca de hospedagens.
+    # Texto com os hoteis encontrados, preenchido pelo hotel_agent.
+    # Exemplo: "1. **Top Budget Hotels in Tokyo**\n   https://..."
     hotel_results: str
 
-    # Resposta final criada pela IA com base nos dados coletados.
+    # Roteiro dia a dia criado pelo itinerary_agent (LLM).
+    # E um resultado INTERMEDIARIO, nao a resposta final.
+    # Exemplo: "Day 1: arrive in Tokyo, check in near Shinjuku..."
     itinerary: str
 
-    # Quantidade de chamadas feitas ao modelo de linguagem.
+    # Contador de passos executados. Cada no que roda soma 1, mesmo os que nao
+    # chamam o LLM (flight_agent e hotel_agent). Por isso o nome engana: o
+    # numero conta passos, nao chamadas reais ao modelo.
+    # Exemplo: depois dos quatro nos, o valor e 4.
     llm_calls: int
 
 
