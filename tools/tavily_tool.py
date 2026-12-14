@@ -10,6 +10,40 @@ client = TavilyClient(api_key=os.getenv("TAVILY_API_KEY"))
 
 
 def tavily_search(query):
+    # ------------------------------------------------------------------
+    # EXEMPLO DO QUE A TAVILY DEVOLVE (ilustrativo, com valores inventados)
+    # Esta é a resposta bruta de client.search(), guardada em "response":
+    #
+    # {
+    #     "query": "Best hotels for Plan a 5 days trip from Dhaka to Tokyo.",
+    #     "follow_up_questions": None,
+    #     "answer": None,
+    #     "images": [],
+    #     "results": [
+    #         {
+    #             "title": "Top Budget Hotels in Tokyo",
+    #             "url": "https://exemplo.com/hoteis-toquio",
+    #             "content": "Tokyo has many budget hotels near Shinjuku and Ueno stations...",
+    #             "score": 0.87,
+    #             "raw_content": None
+    #         },
+    #         { ... outros resultados com a mesma estrutura ... }
+    #     ],
+    #     "response_time": 1.4
+    # }
+    #
+    # O codigo usa apenas "results" e, dentro de cada item, "title", "url"
+    # e "content". O campo "score" existe, mas nao e lido aqui.
+    #
+    # Saida final desta funcao (uma string Markdown, nao o dicionario):
+    #
+    # 1. **Top Budget Hotels in Tokyo**
+    #    https://exemplo.com/hoteis-toquio
+    #    Tokyo has many budget hotels near Shinjuku and Ueno stations...
+    #
+    # Essa string e o que vai para hotel_results e, depois, para o LLM.
+    # ------------------------------------------------------------------
+
     # Envia a pesquisa para a Tavily e solicita até cinco resultados.
     # response será um dicionário contendo, entre outros dados, a lista "results".
     response = client.search(
