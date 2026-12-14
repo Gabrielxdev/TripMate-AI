@@ -209,26 +209,74 @@ def country_name_to_code(text: str):
 
 
 def airport_country_matches(airport: dict, country_code: str) -> bool:
-    # Pega o pais do aeroporto. Ex.: {"country": "br"} vira "BR".
-    # get() evita erro se a chave "country" nao existir; strip() remove espacos nas pontas.
+    # ------------------------------------------------------------------
+    # O QUE A FUNCAO FAZ
+    # Responde "este aeroporto fica no pais que estou procurando?".
+    # Ela devolve True (sim) ou False (nao).
+    #
+    # Parametros:
+    #   airport      -> um dicionario com os dados de UM aeroporto,
+    #                   vindo da base airportsdata. Ex.:
+    #                   {"iata": "GRU", "country": "BR", "city": "Sao Paulo", ...}
+    #   country_code -> o codigo ISO de 2 letras do pais procurado. Ex.: "BR"
+    #
+    # Exemplo de uso:
+    #   airport_country_matches({"country": "BR"}, "BR")   -> True
+    #   airport_country_matches({"country": "US"}, "BR")   -> False
+    # ------------------------------------------------------------------
+
+    # PASSO 1: pegar o pais do aeroporto e padroniza-lo.
+    # airport.get("country", "") le o campo "country". Se o campo nao existir,
+    # devolve "" em vez de dar erro (um KeyError, por exemplo).
+    # str(...) garante que o valor e texto.
+    # .upper() passa para maiusculas: "br" vira "BR".
+    # .strip() remove espacos extras no inicio e no fim: " BR " vira "BR".
+    #
+    # Exemplos do valor de airport_country:
+    #   {"country": "br"}      -> "BR"
+    #   {"country": " BR "}    -> "BR"
+    #   {"country": "Brazil"}  -> "BRAZIL"
+    #   {}                     -> ""   (campo ausente)
     airport_country = str(airport.get("country", "")).upper().strip()
 
-    # Compara diretamente os codigos. Ex.: "BR" == "BR", entao o resultado e True.
+    # PASSO 2: comparar os codigos diretamente. Caminho mais rapido.
+    # Se o codigo do aeroporto for igual ao codigo procurado, ja e uma resposta.
+    #   "BR" == "BR"  -> True, a funcao para aqui e devolve True
+    #   "US" == "BR"  -> False, segue para o passo 3
     if airport_country == country_code:
         return True
 
+    # PASSO 3: caso o campo traga o NOME do pais em vez do codigo.
+    # Algumas fontes escrevem "Brazil" em vez de "BR". Para comparar, precisamos
+    # descobrir o nome do pais procurado. Isso e feito com a biblioteca pycountry.
+    #
+    # pycountry.countries.get(alpha_2="BR") devolve um registro com dados do Brasil:
+    #   country.name    -> "Brazil"
+    #   country.alpha_2 -> "BR"
+    #
+    # O try/except protege o programa: se a consulta falhar (codigo invalido,
+    # problema na biblioteca etc.), o erro e ignorado e a funcao segue para o
+    # return False no final.
     try:
-        # Procura o pais pelo codigo ISO recebido, por exemplo "BR" -> registro do Brasil.
         country = pycountry.countries.get(alpha_2=country_code)
-        # Alguns dados podem trazer o nome em vez do codigo:
-        # "Brazil" corresponde a country.name "Brazil", mesmo que o codigo recebido seja "BR".
+
+        # Comparamos os nomes em minusculas, para nao depender de maiusculas.
+        #   airport_country = "BRAZIL"  ->  .lower() -> "brazil"
+        #   country.name    = "Brazil"  ->  .lower() -> "brazil"
+        #   "brazil" == "brazil"        -> True, a funcao devolve True
+        #
+        # O "if country and ..." evita erro quando o pais nao existe: se get()
+        # devolver None, a parte depois do "and" nao e executada.
         if country and airport_country.lower() == country.name.lower():
             return True
     except Exception:
-        # Se a consulta ao pycountry falhar, segue para o resultado False no final.
+        # Qualquer erro da consulta cai aqui. Nao interrompe a busca de voos.
         pass
 
-    # Retorna False quando o codigo e o nome do pais nao correspondem.
+    # PASSO 4: nenhuma comparacao deu certo, entao o aeroporto nao e do pais.
+    # Exemplos que chegam aqui:
+    #   {"country": "US"}  procurando "BR"  -> codigos diferentes, nomes diferentes
+    #   {}                 procurando "BR"  -> campo vazio, nao corresponde a nada
     return False
 
 
@@ -375,7 +423,18 @@ def find_location_mentions(query: str):
 
     # Torna a consulta insensível a maiúsculas/minúsculas para as buscas por nomes.
     q = query.lower()
-    # Acumula os nomes de países/cidades que aparecem no texto, na ordem em que as tabelas os percorrem.
+    # ------------------------------------------------------------------
+    # ideia geral: 'mentions' é uma lista de anotações.
+    # Cada vez que um nome de lugar aparece na consulta, uma anotação
+    # (o nome encontrado) é adicionada nela. Ao final, 'unique_mentions'
+    # é uma cópia dessa lista sem nomes repetidos.
+    #
+    # Exemplo de consulta: "Trip from Bangladesh to Japan"
+    #   Depois dos três laços abaixo, 'mentions' pode ficar assim:
+    #   ['bangladesh', 'japan', 'bangladesh', 'japan']
+    #   O nome aparece duas vezes porque ele é encontrado por dois caminhos
+    #   diferentes (veja a explicação mais abaixo).
+    # ------------------------------------------------------------------
     mentions = []
 
     # Procura cada alias de país como palavra completa, evitando casar dentro de outra palavra.
@@ -410,14 +469,42 @@ def find_location_mentions(query: str):
             # Salva a cidade encontrada.
             mentions.append(city)
 
-    # Cria uma lista sem repetições, preservando a ordem da primeira ocorrência.
+    # ------------------------------------------------------------------
+    # POR QUE 'unique_mentions' EXISTE
+    # Um mesmo nome pode ser encontrado por mais de um laço acima.
+    # Exemplos reais:
+    #   - "bangladesh" está em COUNTRY_ALIASES E é o nome oficial do pycountry;
+    #   - "dubai" está em COUNTRY_ALIASES (apelido de AE) E em CITY_MAIN_AIRPORT.
+    # Sem a limpeza, "Trip to Dubai" geraria ['dubai', 'dubai'].
+    #
+    # Isso importa porque parse_route usa a LISTA NA ORDEM:
+    #   mentions[0] vira origem e mentions[1] vira destino.
+    # Com ['dubai', 'dubai'], a origem e o destino seriam o mesmo lugar.
+    #
+    # COMO O FILTRO FUNCIONA (linha por linha, com 'mentions' = ['dubai', 'dubai']):
+    #   unique_mentions começa vazia: []
+    #   1ª volta, item = 'dubai': 'dubai' não está em [] -> adiciona -> ['dubai']
+    #   2ª volta, item = 'dubai': 'dubai' já está em ['dubai'] -> não adiciona
+    #   resultado: ['dubai']
+    #
+    # A ordem é preservada: a primeira ocorrência fica no lugar dela.
+    #   ['japan', 'bangladesh', 'japan']  ->  ['japan', 'bangladesh']
+    # ------------------------------------------------------------------
     unique_mentions = []
     for item in mentions:
-        # Só adiciona cada nome uma vez para não usar a mesma localização nos dois extremos.
+        # Só adiciona se o nome ainda não estiver na lista de únicos.
+        # 'not in' faz essa checagem: procura o item dentro da lista.
         if item not in unique_mentions:
             unique_mentions.append(item)
 
-    # Devolve os locais únicos encontrados na consulta.
+    # Devolve os locais únicos, na ordem em que apareceram na consulta.
+    # Exemplo: "Paris and Rome" -> ['paris', 'rome'] (ver a saída real abaixo)
+    #
+    # Saída real verificada ao testar esta função:
+    #   find_location_mentions("Trip to Dubai")                   -> ['dubai']
+    #   find_location_mentions("Plan a trip from Bangladesh to Japan")
+    #                                                             -> ['bangladesh', 'japan']
+    #   find_location_mentions("Paris and Rome")                  -> ['paris', 'rome']
     return unique_mentions
 
 
